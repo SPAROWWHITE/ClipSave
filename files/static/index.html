@@ -3,7 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ClipSave – Download videos from a link</title>
+<title>ClipSave - Download YouTube videos</title>
+<meta name="description" content="Save public YouTube videos and Shorts as MP4 or MP3 files.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700;800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
@@ -49,9 +50,9 @@ footer{padding:24px 0;color:var(--muted);font-size:13px}
 <header><span class="logo"><svg viewBox="0 0 24 24"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 20h14"/></svg></span>ClipSave</header>
 <main>
   <h1>Paste a link.<br>Get the video.</h1>
-  <p class="sub">Works with YouTube, Instagram, TikTok, X, Facebook, Vimeo and over a thousand other sites.</p>
+  <p class="sub">Download public YouTube videos and Shorts as MP4 video or MP3 audio.</p>
   <div class="bar">
-    <input id="url" type="url" placeholder="Paste a video link here" aria-label="Video link" autocomplete="off">
+    <input id="url" type="url" placeholder="Paste a YouTube link here" aria-label="YouTube video link" autocomplete="off">
     <button class="ghost" id="paste" type="button">Paste</button>
     <button class="primary" id="go" type="button">Get video</button>
   </div>
@@ -67,7 +68,7 @@ footer{padding:24px 0;color:var(--muted);font-size:13px}
     </div>
   </section>
 
-  <p class="note">Only download videos you own or have permission to save. You're responsible for following each site's terms and copyright law.</p>
+  <p class="note">Only save videos you own or have permission to download. Follow YouTube's terms and applicable copyright law.</p>
 </main>
 <footer>ClipSave</footer>
 
@@ -75,7 +76,9 @@ footer{padding:24px 0;color:var(--muted);font-size:13px}
 const $ = id => document.getElementById(id);
 let choice = {kind: "mp4", height: 1080}, current = "";
 
-const fmt = s => s ? `${Math.floor(s/60)}:${String(Math.floor(s%60)).padStart(2,"0")}` : "";
+const fmt = s => Number.isFinite(Number(s)) && Number(s) > 0
+  ? `${Math.floor(Number(s)/60)}:${String(Math.floor(Number(s)%60)).padStart(2,"0")}`
+  : "";
 const err = t => { $("msg").textContent = t; };
 
 $("paste").onclick = async () => {
@@ -87,17 +90,19 @@ $("url").addEventListener("paste", () => setTimeout(() => $("go").click(), 50));
 
 $("go").onclick = async () => {
   const url = $("url").value.trim();
-  if (!url) return err("Paste a video link first.");
+  if (!url) return err("Paste a YouTube link first.");
   err(""); $("card").classList.remove("show");
   $("go").disabled = true; $("go").textContent = "Loading…";
   try {
     const r = await fetch("/api/info", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({url})});
-    const d = await r.json();
-    if (!r.ok) throw new Error(d.error);
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.error || "Unable to read this YouTube video. Try again later.");
     current = url;
     $("thumb").src = d.thumbnail || ""; $("title").textContent = d.title;
     $("meta").textContent = [d.uploader, fmt(d.duration)].filter(Boolean).join(" • ");
-    const opts = d.heights.map(h => ({label:`${h}p`, kind:"mp4", height:h}));
+    const heights = (Array.isArray(d.heights) ? d.heights : [])
+      .map(Number).filter(h => [360, 480, 720, 1080].includes(h));
+    const opts = heights.map(h => ({label:`${h}p MP4`, kind:"mp4", height:h}));
     opts.push({label:"MP3 audio", kind:"mp3", height:0});
     $("opts").innerHTML = "";
     opts.forEach((o, i) => {
@@ -109,11 +114,16 @@ $("go").onclick = async () => {
     });
     choice = opts[0];
     $("card").classList.add("show");
-  } catch (e) { err(e.message || "Something went wrong. Try again."); }
-  $("go").disabled = false; $("go").textContent = "Get video";
+    if (!heights.length) err("No supported MP4 quality was found. MP3 audio may still be available.");
+  } catch (e) {
+    err(e.message || "Something went wrong. Try again.");
+  } finally {
+    $("go").disabled = false; $("go").textContent = "Get video";
+  }
 };
 
 $("dl").onclick = () => {
+  if (!current || !choice) return err("Get the video details before downloading.");
   const q = new URLSearchParams({url: current, kind: choice.kind, height: choice.height});
   $("dl").textContent = "Preparing your file…";
   window.location = "/api/download?" + q;
